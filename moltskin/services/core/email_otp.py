@@ -14,6 +14,7 @@ When a website sends a 4–8 digit verification code to the user's email:
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -24,6 +25,23 @@ from urllib.parse import urlparse
 from . import cdp, config, db, email_oauth, memory_governor, social_accounts
 
 _EMAIL_LOCK = threading.Lock()
+
+
+def _is_mail_item_within_cutoff(item: dict[str, Any], cutoff_ts: float) -> bool:
+    """Return True if item's received_ts is a valid finite timestamp >= cutoff_ts.
+
+    Fails CLOSED: returns False for None, bool, non-numeric, NaN, inf, or stale timestamps.
+    """
+    received_ts = item.get("received_ts")
+    if received_ts is None or isinstance(received_ts, bool):
+        return False
+    try:
+        ts = float(received_ts)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(ts):
+        return False
+    return ts >= cutoff_ts
 
 _WEBMAIL_DOMAINS = (
     "mail.google.com",
@@ -676,10 +694,7 @@ def _autofill_via_oauth(
     while True:
         items = email_oauth.fetch_recent_messages(access_token, top=15, timeout=req_timeout)
         if cutoff_ts is not None:
-            items = [
-                it for it in items
-                if it.get("received_ts") is None or float(it["received_ts"]) >= cutoff_ts
-            ]
+            items = [it for it in items if _is_mail_item_within_cutoff(it, cutoff_ts)]
         found_otp = extract_otp_from_mail_items(items, domain_hints=hints, expected_len=expected_len)
         if found_otp is not None or time.time() >= deadline:
             break

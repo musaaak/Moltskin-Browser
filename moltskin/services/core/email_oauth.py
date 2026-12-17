@@ -473,14 +473,19 @@ def exchange_refresh_token(
     return access_token, (rotated if rotated and rotated != refresh_token else "")
 
 
-def _parse_iso_ts(value: str) -> float | None:
-    s = (value or "").strip()
+def _parse_iso_ts(value: Any) -> float | None:
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
     if not s:
         return None
     try:
         if s.endswith("Z"):
             s = s[:-1] + "+00:00"
-        return datetime.fromisoformat(s).astimezone(timezone.utc).timestamp()
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).timestamp()
     except ValueError:
         return None
 
